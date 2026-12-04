@@ -65,9 +65,9 @@ export function createApp({dataDir=process.env.DATA_DIR||path.join(root,'data-fe
         return json(404,{error:'Neznámá cesta.'});
       }
       if(!['GET','HEAD'].includes(req.method)){res.writeHead(405,headers);return res.end();}
-      const files={'/':'index.html','/index.html':'index.html','/app.mjs':'app.mjs','/domain.mjs':'domain.mjs','/styles.css':'styles.css','/protokol-overeni.pdf':'protokol-overeni.pdf'};
+      const files={'/':'index.html','/index.html':'index.html','/app.mjs':'app.mjs','/domain.mjs':'domain.mjs','/styles.css':'styles.css'};
       const file=files[url.pathname];if(!file||!fs.existsSync(path.join(root,file))){res.writeHead(404,headers);return res.end('Nenalezeno');}
-      const type=file.endsWith('.mjs')?'text/javascript; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.pdf')?'application/pdf':'text/html; charset=utf-8';
+      const type=file.endsWith('.mjs')?'text/javascript; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8';
       res.writeHead(200,{...headers,'Content-Type':type,'Cache-Control':'no-cache'});if(req.method==='HEAD')return res.end();fs.createReadStream(path.join(root,file)).pipe(res);
     }catch(e){console.error(e.message);if(!res.headersSent)json(500,{error:'Uložení se nezdařilo. Zkontrolujte místní server.'});else res.end();}
   });
