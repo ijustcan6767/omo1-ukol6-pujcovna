@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomBytes,scryptSync,timingSafeEqual} from 'node:crypto';
-import {initialState,execute,roles} from './domain.mjs';
+import {initialState,execute,roles,upgradeState} from './domain.mjs';
 
 const root=path.dirname(fileURLToPath(import.meta.url));
 export function createApp({dataDir=process.env.DATA_DIR||path.join(root,'data-ferraty')}={}) {
@@ -11,7 +11,8 @@ export function createApp({dataDir=process.env.DATA_DIR||path.join(root,'data-fe
   const statePath=path.join(dataDir,'state.json'), userPath=path.join(dataDir,'users.json');
   const save=(file,data)=>{const temp=file+'.tmp';fs.writeFileSync(temp,JSON.stringify(data),{mode:0o600});fs.renameSync(temp,file);};
   let state=fs.existsSync(statePath)?JSON.parse(fs.readFileSync(statePath,'utf8')):initialState();
-  if(state.schema!==2) throw new Error('Úložiště nemá formát ferratové půjčovny verze 2. Zvolte samostatný DATA_DIR; stará data se nepřepisují.');
+  if(state.schema===2)save(statePath+'.v2-backup',state);
+  state=upgradeState(state);
   if(!fs.existsSync(userPath)) {
     save(userPath,Object.entries(roles).map(([role,name])=>{
       const salt=randomBytes(16).toString('hex'),password=process.env['PASSWORD_'+role.toUpperCase()]||'Demo123!';
@@ -39,7 +40,7 @@ export function createApp({dataDir=process.env.DATA_DIR||path.join(root,'data-fe
         if(req.method!=='POST') return json(405,{error:'Nepovolená metoda.'});
         if(req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host) return json(403,{error:'Požadavek musí pocházet z této aplikace.'});
         if(!req.headers['content-type']?.startsWith('application/json')) return json(415,{error:'Vyžadován formát JSON.'});
-        let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>65536)return json(413,{error:'Požadavek je příliš velký.'});}
+        let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>2*1024*1024)return json(413,{error:'Požadavek je příliš velký. Podepsaný soubor smí mít nejvýše 1 MiB.'});}
         let body;try{body=JSON.parse(text);}catch{return json(400,{error:'Neplatný JSON.'});}
         if(url.pathname==='/api/login') {
           const ip=req.socket.remoteAddress,previous=attempts.get(ip)||{count:0,since:Date.now()};
