@@ -1,6 +1,6 @@
 {
-  "name": "omo6-pujcovna", "version": "1.0.0", "private": true,
-  "description": "Prototyp půjčovny vybavení podle Ú5 OMO1",
+  "name": "omo6-pujcovna", "version": "2.0.0", "private": true,
+  "description": "Prototyp půjčovny ferratového vybavení podle Ú1 až Ú5 OMO1",
   "type": "module", "engines": { "node": ">=18.18" },
   "scripts": { "start": "node server.mjs", "test": "node run-tests.mjs" }
 }

@@ -1,6 +1,7 @@
 // Stejná procesní pravidla pro Node.js i samostatnou ukázku na GitHub Pages.
 export const roles = { recepce: 'Recepce', technik: 'Technik', vedouci: 'Vedoucí' };
-export const labels = { doplneni:'Čeká na doplnění', alternativa:'Čeká na alternativu', potvrzeno:'Potvrzeno', priprava:'V přípravě', pripraveno:'Připraveno', posouzeni:'Čeká na vedoucího', nabidka:'Čeká na zákazníka', zapujceno:'Zapůjčeno', ukonceno:'Ukončeno' };
+export const labels = { doplneni:'Čeká na doplnění', alternativa:'Čeká na alternativu', potvrzeno:'Potvrzeno', priprava:'V přípravě', pripraveno:'Připraveno', posouzeni:'Čeká na vedoucího', nabidka:'Čeká na zákazníka', predano:'Předáno technikem', zapujceno:'Zapůjčeno', ukonceno:'Ukončeno' };
+export const defaultComposition = () => [{type:'Ferratový set',size:'Standard',quantity:1},{type:'Sedací úvazek',size:'S/M',quantity:1},{type:'Přilba',size:'S/M',quantity:1}];
 const HOUR = 3600000;
 const clone = x => structuredClone(x);
 const assert = (condition, message, status = 400) => { if (!condition) throw Object.assign(new Error(message), { status }); };
@@ -10,13 +11,12 @@ const get = (list, key, label) => { const x = list.find(x => x.id === key); asse
 const allowed = (actor, ...rs) => assert(actor && rs.includes(actor.role), 'Tato role nemá oprávnění k operaci.',403);
 export function initialState() {
   const items = [
-    ['LY-170-01','Lyže','170',350,1500],['LY-170-02','Lyže','170',350,1500],['LY-170-03','Lyže','170',350,1500],
-    ['LY-180-01','Lyže','180',350,1500],['LY-180-02','Lyže','180',350,1500],
-    ['BO-42-01','Boty','42',200,1000],['BO-42-02','Boty','42',200,1000],['BO-43-01','Boty','43',200,1000],
-    ['HE-M-01','Helma','M',100,500],['HE-M-02','Helma','M',100,500],['HE-L-01','Helma','L',100,500],
-    ['SN-155-01','Snowboard','155',400,2000],['SN-155-02','Snowboard','155',400,2000]
+    ['FS-STD-01','Ferratový set','Standard',150,1000],['FS-STD-02','Ferratový set','Standard',150,1000],['FS-STD-03','Ferratový set','Standard',150,1000],
+    ['FS-KOM-01','Ferratový set','Komfort',180,1000],['FS-KOM-02','Ferratový set','Komfort',180,1000],
+    ['SU-SM-01','Sedací úvazek','S/M',80,500],['SU-SM-02','Sedací úvazek','S/M',80,500],['SU-LXL-01','Sedací úvazek','L/XL',80,500],
+    ['PR-SM-01','Přilba','S/M',70,500],['PR-SM-02','Přilba','S/M',70,500],['PR-LXL-01','Přilba','L/XL',70,500]
   ].map(([code,type,size,rate,deposit])=>({id:code,code,type,size,rate,deposit,condition:'kontrola nutná'}));
-  return { schema:1, seq:0, items, requests:[], reservations:[], blocks:[], inspections:[], offers:[], reviews:[], documents:[], payments:[], messages:[], audit:[], keys:{} };
+  return { schema:2, seq:0, items, requests:[], reservations:[], blocks:[], inspections:[], offers:[], reviews:[], documents:[], payments:[], messages:[], audit:[], keys:{} };
 }
 function audit(s, actor, event, requestId, before, after, now, key) {
   s.audit.push({id:id(s,'AUD'),requestId,actor:actor.name,role:actor.role,event,time:stamp(now),before:clone(before??null),after:clone(after??null),key:key||null});
@@ -39,6 +39,7 @@ export function requestErrors(r) {
   if (!email&&!phone) e.push('Zadejte platný e-mail nebo telefon (9 až 15 číslic).');
   if (!(Number.isFinite(Date.parse(r.from))&&Number.isFinite(Date.parse(r.to))&&new Date(r.from)<new Date(r.to))) e.push('Termín musí splnit od < do.');
   if (!Array.isArray(r.composition)||!r.composition.length||r.composition.some(x=>!x.type||!x.size||!Number.isInteger(x.quantity)||x.quantity<1||x.quantity>20)) e.push('Vyberte vybavení, velikost a počet 1 až 20.');
+  else if(r.composition.some(x=>!['Ferratový set','Sedací úvazek','Přilba'].includes(x.type))) e.push('Půjčovna eviduje pouze ferratové sety, sedací úvazky a přilby.');
   return e;
 }
 function allocate(s,r) {
@@ -72,11 +73,11 @@ function reserve(s,r,ids,now,old=null) {
   let res=old;
   const oldBlocks=old?activeBlocks(s,old.id):[];
   if (!res) {
-    res={id:id(s,'REZ'),requestId:r.id,status:'potvrzeno',preparedAt:null,identity:false,issuedAt:null,closedAt:null,reason:null,...quote(s,r,ids)};
+    res={id:id(s,'REZ'),requestId:r.id,status:'potvrzeno',preparedAt:null,identity:false,arrivedAt:null,handedAt:null,handedBy:null,handedVersion:null,instructionsAt:null,instructionsBy:null,issuedAt:null,closedAt:null,reason:null,...quote(s,r,ids)};
     s.reservations.push(res); r.reservationId=res.id;
   } else {
     oldBlocks.forEach(b=>b.active=false);
-    Object.assign(res,quote(s,r,ids),{status:'potvrzeno',preparedAt:null,identity:false});
+    Object.assign(res,quote(s,r,ids),{status:'potvrzeno',preparedAt:null,identity:false,arrivedAt:null,handedAt:null,handedBy:null,handedVersion:null,instructionsAt:null,instructionsBy:null});
     // Kontroly a dokumenty zůstávají v historii, ale platí pouze aktuální verze.
   }
   ids.forEach((key,n)=>s.blocks.push({id:id(s,'BLK'),reservationId:res.id,itemId:key,from:r.from,to:r.to,active:true,replacedBlockId:oldBlocks[n]?.id||null}));
@@ -97,7 +98,7 @@ function tryReserve(s,r,now) {
 function close(s,r,reason,now) {
   const res=s.reservations.find(x=>x.id===r.reservationId);
   assert(r.status!=='ukonceno','Požadavek je již ukončen.');
-  assert(res?.status!=='zapujceno','Zapůjčené vybavení nelze ukončit stornem.');
+  assert(res?.status!=='zapujceno'&&!res?.handedAt,'Předané nebo zapůjčené vybavení nelze ukončit stornem. Vrácení je navazující proces.');
   r.status='ukonceno';r.deadline=null;r.reason=reason;
   if(res) {res.status='ukonceno';res.reason=reason;res.closedAt=stamp(now);activeBlocks(s,res.id).forEach(b=>b.active=false);}
   s.offers.filter(o=>o.requestId===r.id&&o.status==='čeká').forEach(o=>o.status='zrušena');
@@ -109,7 +110,7 @@ function expire(s,now) {
     let reason=null;
     if(r.status!=='ukonceno'&&r.status!=='zapujceno'&&r.deadline&&now>=Date.parse(r.deadline)) reason=r.status==='doplneni'?'Nedoplněno do 48 hodin':'Vypršela lhůta pro odpověď';
     const res=s.reservations.find(x=>x.id===r.reservationId);
-    if(!reason&&res&&!['ukonceno','zapujceno'].includes(res.status)&&now>=Date.parse(r.from)+HOUR) reason='Nevyzvednuto do 60 minut';
+    if(!reason&&res&&!res.arrivedAt&&!res.handedAt&&!['ukonceno','zapujceno'].includes(res.status)&&now>=Date.parse(r.from)+HOUR) reason='Nevyzvednuto do 60 minut';
     if(reason) {const before=clone(r);close(s,r,reason,now);audit(s,system,'Ukončení po lhůtě',r.id,before,r,now);}
   }
 }
@@ -117,36 +118,43 @@ export function balance(s,reservationId) {
   const rows=s.payments.filter(x=>x.reservationId===reservationId);
   return {rent:rows.filter(x=>x.kind==='půjčovné').reduce((a,b)=>a+b.amount,0),deposit:rows.filter(x=>x.kind==='kauce').reduce((a,b)=>a+b.amount,0),refund:rows.filter(x=>x.kind==='vratka').reduce((a,b)=>a+b.amount,0),net:rows.reduce((a,b)=>a+(b.kind==='vratka'?-b.amount:b.amount),0)};
 }
-export function issueErrors(s,r,res) {
+export function handoverErrors(s,r,res) {
   const e=[];
   if(!res.preparedAt) e.push('Sestava není připravena.');
   if(!currentItems(s,res.id).every(i=>i.condition!=='vadný'&&s.inspections.some(c=>c.reservationId===res.id&&c.itemId===i.id&&c.version===r.version&&c.result==='vyhovující'&&c.time>=res.preparedAt))) e.push('Chybí vyhovující kontrola aktuální sestavy.');
   if(!res.identity) e.push('Není ověřen doklad.');
-  for(const type of ['smlouva','protokol']) if(!s.documents.some(d=>d.reservationId===res.id&&d.type===type&&d.version===r.version&&d.signedAt)) e.push(`Chybí podepsaný dokument: ${type}.`);
+  if(!s.documents.some(d=>d.reservationId===res.id&&d.type==='smlouva'&&d.version===r.version&&d.signedAt)) e.push('Chybí podepsaný dokument: smlouva.');
+  if(!s.documents.some(d=>d.reservationId===res.id&&d.type==='protokol'&&d.version===r.version)) e.push('Chybí připravený předávací protokol.');
   const paid=balance(s,res.id);if(paid.rent<res.rent||paid.deposit<res.deposit||paid.refund>0) e.push('Půjčovné a kauce nejsou plně uhrazeny.');
   if(s.offers.some(o=>o.requestId===r.id&&o.status==='čeká')||s.reviews.some(v=>v.requestId===r.id&&v.status==='čeká')) e.push('Není dokončeno posouzení nebo přijetí nabídky.');
+  return e;
+}
+export function issueErrors(s,r,res) {
+  const e=handoverErrors(s,r,res);
+  if(!res.handedAt||res.handedVersion!==r.version||!res.instructionsAt) e.push('Technik dosud nepotvrdil pokyny k použití a fyzické předání aktuální sestavy.');
+  if(!s.documents.some(d=>d.reservationId===res.id&&d.type==='protokol'&&d.version===r.version&&d.signedAt)) e.push('Chybí podepsaný dokument: protokol.');
   return e;
 }
 function activeReservation(s,r) {
   const res=get(s.reservations,r.reservationId,'Rezervace');
   assert(!['ukonceno','zapujceno'].includes(res.status),'Tato operace není dostupná po ukončení nebo výdeji.');return res;
 }
-function makeOffer(s,r,ids,now,reviewId=null) {
+function makeOffer(s,r,ids,now,reviewId=null,from=r.from,to=r.to) {
   validSelection(s,ids);
-  assert(!requestErrors(r).length,'Nejprve doplňte platné údaje.');
-  assert(ids.every(key=>available(s,key,r.from,r.to,r.reservationId)),'Navržené kusy nejsou dostupné.',409);
+  assert(!requestErrors({...r,from,to}).length,'Nejprve doplňte platné údaje a správný navrhovaný termín.');
+  assert(ids.every(key=>available(s,key,from,to,r.reservationId)),'Navržené kusy nejsou dostupné v nabízeném termínu.',409);
   s.offers.filter(o=>o.requestId===r.id&&o.status==='čeká').forEach(o=>o.status='nahrazena');
-  const deadline=Math.min(now+48*HOUR,Date.parse(r.from));
+  const deadline=Math.min(now+48*HOUR,Date.parse(from));
   assert(deadline>now,'Nabídku nelze odeslat po sjednaném vyzvednutí.');
   const version=Math.max(r.version,...s.offers.filter(o=>o.requestId===r.id).map(o=>o.version))+1;
-  const o={id:id(s,'NAB'),requestId:r.id,reservationId:r.reservationId,reviewId,version,items:[...ids],status:'čeká',sentAt:stamp(now),deadline:stamp(deadline),response:null};
+  const o={id:id(s,'NAB'),requestId:r.id,reservationId:r.reservationId,reviewId,version,items:[...ids],from,to,status:'čeká',sentAt:stamp(now),deadline:stamp(deadline),response:null};
   s.offers.push(o);r.status='nabidka';r.deadline=o.deadline;
-  message(s,r,'Nabídka alternativy',`Nabídka verze ${version}: ${ids.join(', ')}. Odpověď do ${o.deadline}.`,now,o.id);return o;
+  message(s,r,'Nabídka alternativy',`Nabídka verze ${version}: ${ids.join(', ')}. Termín ${from} až ${to}. Odpověď do ${o.deadline}.`,now,o.id);return o;
 }
 function mutate(s,a,name,p,now) {
   if(name==='tick') return {message:'Lhůty byly zkontrolovány.'};
   if(name==='create') {
-    allowed(a,'recepce');assert(['telefon','elektronicky'].includes(p.channel),'Zvolte vstupní kanál.');
+    allowed(a,'recepce');assert(['telefon','elektronicky','osobne'].includes(p.channel),'Zvolte vstupní kanál.');
     const r={id:id(s,'POZ'),customer:{id:id(s,'ZAK'),name:String(p.name||'').slice(0,120),email:String(p.email||'').slice(0,200),phone:String(p.phone||'').slice(0,30)},channel:p.channel,from:p.from,to:p.to,composition:clone(p.composition||[]),version:1,status:'novy',createdAt:stamp(now),reservationId:null,deadline:null,errors:[]};
     s.requests.push(r);tryReserve(s,r,now);return {requestId:r.id,message:r.status==='potvrzeno'?'Požadavek a rezervace byly uloženy.':'Požadavek uložen. '+(r.errors.join(' ')||'Vyberte alternativu.')};
   }
@@ -157,8 +165,8 @@ function mutate(s,a,name,p,now) {
     Object.assign(r,{from:p.from,to:p.to,composition:clone(p.composition||[]),version:r.version+1});tryReserve(s,r,now);return {requestId:r.id,message:'Údaje byly doplněny pod původním číslem.'};
   }
   if(name==='offer') {
-    allowed(a,'recepce');assert(r.status==='alternativa','Tato nabídka je určena nedostupnému požadavku bez rezervace.');
-    return {offerId:makeOffer(s,r,p.items,now).id,message:'Nabídka byla uložena do fronty zpráv.'};
+    allowed(a,'recepce');assert(!r.reservationId&&['alternativa','nabidka'].includes(r.status),'Tato nabídka je určena nedostupnému požadavku bez rezervace.');
+    return {offerId:makeOffer(s,r,p.items,now,null,p.from||r.from,p.to||r.to).id,message:'Nabídka sestavy a termínu byla uložena do fronty zpráv.'};
   }
   if(name==='respond') {
     allowed(a,'recepce');const o=get(s.offers,p.offerId,'Nabídka');assert(o.requestId===r.id,'Nabídka nepatří požadavku.');
@@ -166,7 +174,7 @@ function mutate(s,a,name,p,now) {
     assert(typeof p.accept==='boolean','Zvolte přijetí nebo odmítnutí.');
     if(!p.accept) {o.status='odmítnuta';o.response={accepted:false,actor:a.name,time:stamp(now),version:o.version};close(s,r,'Zákazník odmítl nabídku',now);return {message:'Odmítnutí bylo zaznamenáno.'};}
     const old=s.reservations.find(x=>x.id===r.reservationId);
-    r.composition=compositionFor(s,o.items);r.version=o.version;
+    r.composition=compositionFor(s,o.items);r.version=o.version;r.from=o.from;r.to=o.to;
     reserve(s,r,o.items,now,old);o.status='přijata';o.response={accepted:true,actor:a.name,time:stamp(now),version:o.version};return {message:'Souhlas zaznamenán, celá sestava byla rezervována.'};
   }
   if(name==='prepare') {
@@ -192,10 +200,11 @@ function mutate(s,a,name,p,now) {
     reserve(s,r,ids,now,res);return {message:'Blokace převedeny. Novou sestavu znovu připravte a zkontrolujte.'};
   }
   if(name==='review') {
-    allowed(a,'technik');activeReservation(s,r);assert(['priprava','pripraveno','posouzeni'].includes(r.status),'Žádost vytvořte při přípravě.');
+    allowed(a,'technik');activeReservation(s,r);assert(['priprava','pripraveno','posouzeni','nabidka'].includes(r.status),'Žádost vytvořte při přípravě nebo novém posouzení nabídky.');
     const existing=s.reviews.find(v=>v.requestId===r.id&&v.status==='čeká');if(existing) return {reviewId:existing.id,message:'Žádost již existuje.'};
     assert(p.reason?.trim(),'Uveďte důvod posouzení.');
     assert(currentItems(s,r.reservationId).some(i=>i.condition==='vadný'),'Posouzení je určeno pro řešení vadné sestavy.');
+    s.offers.filter(o=>o.requestId===r.id&&o.status==='čeká').forEach(o=>o.status='vrácena k posouzení');r.deadline=null;
     const v={id:id(s,'POS'),requestId:r.id,reservationId:r.reservationId,reason:p.reason.trim().slice(0,500),submittedAt:stamp(now),submittedBy:a.name,status:'čeká',decisions:[]};s.reviews.push(v);r.status='posouzeni';return {reviewId:v.id,message:'Žádost byla předána vedoucímu.'};
   }
   if(name==='decide') {
@@ -209,7 +218,7 @@ function mutate(s,a,name,p,now) {
     return {message:p.approve?'Schváleno. Čeká se na souhlas zákazníka s konkrétní verzí.':'Zamítnutí uloženo.'};
   }
   if(name==='identity') {
-    allowed(a,'recepce');const res=activeReservation(s,r);assert(typeof p.valid==='boolean','Zadejte výsledek kontroly dokladu.');res.identity=p.valid;res.identityAt=stamp(now);res.identityBy=a.name;return {message:p.valid?'Doklad byl ověřen.':'Doklad nevyhovuje. Výdej je zablokován.'};
+    allowed(a,'recepce');const res=activeReservation(s,r);assert(!res.handedAt,'Po předání nelze přepsat kontrolu dokladu.');assert(typeof p.valid==='boolean','Zadejte výsledek kontroly dokladu.');res.identity=p.valid;res.identityAt=stamp(now);res.identityBy=a.name;res.arrivedAt ||= stamp(now);return {message:p.valid?'Příchod zákazníka a ověření dokladu byly zaznamenány.':'Příchod zaznamenán, doklad nevyhovuje. Výdej je zablokován.'};
   }
   if(name==='document') {
     allowed(a,'recepce');const res=activeReservation(s,r);assert(['smlouva','protokol'].includes(p.type),'Neplatný typ dokumentu.');
@@ -219,7 +228,8 @@ function mutate(s,a,name,p,now) {
     return {documentId:d.id,message:'Dokument aktuální verze je připraven k tisku.'};
   }
   if(name==='sign') {
-    allowed(a,'recepce');const res=activeReservation(s,r);const d=get(s.documents,p.documentId,'Dokument');assert(d.reservationId===res.id&&d.version===r.version,'Dokument nepatří aktuální verzi sestavy.');assert(p.confirm===true,'Potvrďte fyzický podpis dokumentu.');
+    const res=activeReservation(s,r);const d=get(s.documents,p.documentId,'Dokument');allowed(a,d.type==='protokol'?'technik':'recepce');assert(d.reservationId===res.id&&d.version===r.version,'Dokument nepatří aktuální verzi sestavy.');assert(p.confirm===true,'Potvrďte fyzický podpis dokumentu.');
+    if(d.type==='protokol') assert(res.handedAt&&res.handedVersion===r.version,'Podpis předávacího protokolu evidujte po fyzickém předání technikem.');
     if(!d.signedAt){d.signedAt=stamp(now);d.signedBy=a.name;}return {message:'Přijetí fyzického podpisu bylo zaznamenáno.'};
   }
   if(name==='payment') {
@@ -235,8 +245,12 @@ function mutate(s,a,name,p,now) {
     }
     const pay={id:id(s,'PLT'),reservationId:res.id,kind:p.kind,amount:p.amount,method:p.method,originalId:p.kind==='vratka'?p.originalId:null,author:a.name,time:stamp(now)};s.payments.push(pay);return {paymentId:pay.id,message:'Provedená platba byla zaevidována.'};
   }
+  if(name==='handover') {
+    allowed(a,'technik');const res=activeReservation(s,r);assert(!res.handedAt,'Fyzické předání již bylo zaznamenáno.');const errors=handoverErrors(s,r,res);assert(!errors.length,errors.join(' '));assert(p.instructions===true&&p.handed===true,'Potvrďte předání pokynů k použití i fyzické předání sestavy.');
+    Object.assign(res,{handedAt:stamp(now),handedBy:a.name,handedVersion:r.version,instructionsAt:stamp(now),instructionsBy:a.name,status:'predano'});r.status='predano';return {message:'Technik zaznamenal pokyny a předání. Nyní převezměte podepsaný protokol.'};
+  }
   if(name==='issue') {
-    allowed(a,'recepce');const res=activeReservation(s,r);const errors=issueErrors(s,r,res);assert(!errors.length,errors.join(' '));assert(p.handed===true,'Potvrďte fyzické předání vybavení.');
+    allowed(a,'recepce');const res=activeReservation(s,r);const errors=issueErrors(s,r,res);assert(!errors.length,errors.join(' '));
     res.status=r.status='zapujceno';res.issuedAt=stamp(now);res.issuedBy=a.name;message(s,r,'Zapůjčení',`Vybavení rezervace ${res.id} bylo předáno.`,now);return {message:'Zapůjčení bylo zapsáno. Blokace zůstávají zachovány.'};
   }
   if(name==='close') {

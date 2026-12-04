@@ -6,11 +6,12 @@ import {randomBytes,scryptSync,timingSafeEqual} from 'node:crypto';
 import {initialState,execute,roles} from './domain.mjs';
 
 const root=path.dirname(fileURLToPath(import.meta.url));
-export function createApp({dataDir=process.env.DATA_DIR||path.join(root,'data')}={}) {
+export function createApp({dataDir=process.env.DATA_DIR||path.join(root,'data-ferraty')}={}) {
   fs.mkdirSync(dataDir,{recursive:true});
   const statePath=path.join(dataDir,'state.json'), userPath=path.join(dataDir,'users.json');
   const save=(file,data)=>{const temp=file+'.tmp';fs.writeFileSync(temp,JSON.stringify(data),{mode:0o600});fs.renameSync(temp,file);};
   let state=fs.existsSync(statePath)?JSON.parse(fs.readFileSync(statePath,'utf8')):initialState();
+  if(state.schema!==2) throw new Error('Úložiště nemá formát ferratové půjčovny verze 2. Zvolte samostatný DATA_DIR; stará data se nepřepisují.');
   if(!fs.existsSync(userPath)) {
     save(userPath,Object.entries(roles).map(([role,name])=>{
       const salt=randomBytes(16).toString('hex'),password=process.env['PASSWORD_'+role.toUpperCase()]||'Demo123!';
